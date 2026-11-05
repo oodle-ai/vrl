@@ -165,11 +165,27 @@ impl FunctionExpression for MergeFn {
 /// unroll this function, but that will come at a cost of extra code complexity.
 /// The result of `merge_maps(to, from)`, built from the owned maps without copying values.
 ///
-/// `merge_maps` copies every value of `from` into `to`. Here the result starts as `from`, and
-/// only the keys of `to` are moved in: a key only in `to` keeps the value of `to`; a key in
-/// both keeps the value of `from`, except that with `deep` two objects are merged by the same
-/// rule. That is the rule of `merge_maps`, where `from` wins.
+/// The rule is the one of `merge_maps`: a key only in one map keeps its value; a key in both
+/// keeps the value of `from`, except that with `deep` two objects are merged by the same rule.
+/// Both directions below follow it, so the walk goes over the smaller map: a merge of a large
+/// map with a small one then costs the small one, as `merge_maps` does when `from` is small.
 fn merge_owned<K>(to: BTreeMap<K, Value>, from: BTreeMap<K, Value>, deep: bool) -> BTreeMap<K, Value>
+where
+    K: std::cmp::Ord + Clone,
+{
+    if to.len() > from.len() {
+        merge_from_into_to(to, from, deep)
+    } else {
+        merge_to_into_from(to, from, deep)
+    }
+}
+
+/// Moves the keys of `to` into `from`: a key that `from` has keeps its value.
+fn merge_to_into_from<K>(
+    to: BTreeMap<K, Value>,
+    from: BTreeMap<K, Value>,
+    deep: bool,
+) -> BTreeMap<K, Value>
 where
     K: std::cmp::Ord + Clone,
 {
@@ -188,6 +204,34 @@ where
                         *from_value = Value::Object(merge_owned(to_child, from_child, deep));
                     }
                 }
+            }
+        }
+    }
+    result
+}
+
+/// Moves the keys of `from` into `to`: a key that both have takes the value of `from`.
+fn merge_from_into_to<K>(
+    to: BTreeMap<K, Value>,
+    from: BTreeMap<K, Value>,
+    deep: bool,
+) -> BTreeMap<K, Value>
+where
+    K: std::cmp::Ord + Clone,
+{
+    let mut result = to;
+    for (key, from_value) in from {
+        match result.get_mut(&key) {
+            None => {
+                result.insert(key, from_value);
+            }
+            Some(to_value) => {
+                *to_value = match (std::mem::replace(to_value, Value::Null), from_value) {
+                    (Value::Object(to_child), Value::Object(from_child)) if deep => {
+                        Value::Object(merge_owned(to_child, from_child, deep))
+                    }
+                    (_, from_value) => from_value,
+                };
             }
         }
     }

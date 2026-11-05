@@ -100,6 +100,14 @@ const PROGRAMS: &[&str] = &[
          }
        }
        .kube = kube"#,
+    // merge where `to` is the larger map, so the keys of `from` move into it.
+    r#"big = {"a": 1, "b": {"x": 1, "y": {"z": 1}, "w": [1]}, "c": "c", "d": null, "e": {"k": 1}}
+       .r1 = merge(big, {"b": {"y": {"q": 2}, "x": "from"}})
+       .r2 = merge(big, {"b": {"y": {"q": 2}, "x": "from"}}, deep: true)
+       .r3 = merge(big, {"e": "scalar", "new": true}, deep: true)
+       .r4 = merge(big, {"a": {"o": 1}}, deep: true)
+       .r5 = merge(big, {"b": {"y": "scalar", "n": {"m": 1}}}, deep: true)
+       .raw_log = merge(., { "oodle_truncated": "true" })"#,
     // `. = merge(x, .)`, which takes the event instead of a copy of it.
     r#"k = del(.obj)
        . = merge(object(k) ?? {}, .)
