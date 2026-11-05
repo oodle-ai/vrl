@@ -145,6 +145,10 @@ pub(crate) struct GetFn {
 impl FunctionExpression for GetFn {
     fn resolve(&self, ctx: &mut Context) -> Resolved {
         let path = self.path.resolve(ctx)?;
+        // `get` copies only the value at the path, so a path or a variable is read in place.
+        if let Some(value) = self.value.resolve_ref(ctx) {
+            return get(value, path);
+        }
         let value = self.value.resolve(ctx)?;
 
         get(&value, path)

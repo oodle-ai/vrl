@@ -55,6 +55,15 @@ struct KeysFn {
 
 impl FunctionExpression for KeysFn {
     fn resolve(&self, ctx: &mut Context) -> Resolved {
+        // Only the keys are needed, so a path or a variable is read in place, not copied.
+        if let Some(value) = self.value.resolve_ref(ctx) {
+            return match value {
+                Value::Object(object) => Ok(Value::Array(
+                    object.keys().map(|key| Value::from(key.clone())).collect(),
+                )),
+                value => keys(value.clone()),
+            };
+        }
         keys(self.value.resolve(ctx)?)
     }
 

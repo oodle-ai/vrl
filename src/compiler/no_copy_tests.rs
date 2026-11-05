@@ -78,6 +78,28 @@ const PROGRAMS: &[&str] = &[
        obj = object(.obj) ?? {}
        . = merge({"obj": "base", "extra": 1, "message": "base message"}, .)
        . = merge(., obj, deep: true)"#,
+    // keys and get read a path or a variable in place.
+    r#"v = {"b": 1, "a": {"c": [1, 2]}}
+       .k1 = keys(.)
+       .k2 = keys(v)
+       .k3 = keys(.obj) ?? "not an object"
+       .k4 = keys(.message) ?? "not an object"
+       .k5 = keys({"lit": 1})
+       .g1 = get!(., ["message"])
+       .g2 = get!(., ["obj", "x"])
+       .g3 = get!(., ["missing", "deeper"])
+       .g4 = get!(v, ["a", "c", 1])
+       .g5 = get(., ["arr", -1]) ?? "error"
+       .g6 = get(., [1.5]) ?? "error"
+       .g7 = get!(.obj, ["x"])"#,
+    // The Kubernetes mapper shape: keys of the event, then get of each kept field.
+    r#"kube = {}
+       for_each(keys(.)) -> |_index, k| {
+         if starts_with(k, "a") || starts_with(k, "m") {
+           kube = set!(kube, [k], get!(., [k]))
+         }
+       }
+       .kube = kube"#,
     // `. = merge(x, .)`, which takes the event instead of a copy of it.
     r#"k = del(.obj)
        . = merge(object(k) ?? {}, .)
