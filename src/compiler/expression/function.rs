@@ -37,6 +37,14 @@ pub trait FunctionExpression: Send + Sync + fmt::Debug + DynClone + Clone + 'sta
         None
     }
 
+    /// See [`Expression::resolve_into_root`].
+    fn resolve_into_root(
+        &self,
+        _ctx: &mut Context,
+    ) -> Option<Result<(), crate::compiler::ExpressionError>> {
+        None
+    }
+
     /// Converts this function to a normal `Expression`.
     fn as_expr(&self) -> Box<dyn Expression> {
         Box::new(FunctionExpressionAdapter {
@@ -53,6 +61,13 @@ struct FunctionExpressionAdapter<T> {
 impl<T: FunctionExpression + Debug + Clone> Expression for FunctionExpressionAdapter<T> {
     fn resolve(&self, ctx: &mut Context) -> Resolved {
         self.inner.resolve(ctx)
+    }
+
+    fn resolve_into_root(
+        &self,
+        ctx: &mut Context,
+    ) -> Option<Result<(), crate::compiler::ExpressionError>> {
+        self.inner.resolve_into_root(ctx)
     }
 
     fn type_info(&self, state: &TypeState) -> TypeInfo {

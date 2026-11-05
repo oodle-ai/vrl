@@ -79,6 +79,15 @@ pub trait Expression: Send + Sync + fmt::Debug + DynClone {
         None
     }
 
+    /// Resolves the expression and writes its value to the event root, for the statement
+    /// `. = <expression>`. An expression that can build its value from the current root
+    /// without a copy of it overrides this. The effects must be the same as a `resolve`
+    /// followed by a write of the value to the root. Returns `None` when the caller must use
+    /// `resolve`; then nothing has run.
+    fn resolve_into_root(&self, _ctx: &mut Context) -> Option<Result<(), ExpressionError>> {
+        None
+    }
+
     /// Resolve an expression to a value without any context, if possible.
     /// This attempts to resolve expressions using only compile-time information.
     ///
@@ -248,6 +257,12 @@ static NO_COPY_FROM_ENV: std::sync::LazyLock<bool> = std::sync::LazyLock::new(||
     !std::env::var("OODLE_VRL_NO_COPY").is_ok_and(|value| value == "false" || value == "0")
 });
 
+/// Set `OODLE_VRL_MERGE_INTO_ROOT=false` to copy the event in `. = merge(x, .)` again, without
+/// a change to the other copies that `OODLE_VRL_NO_COPY` turns off.
+static MERGE_INTO_ROOT_FROM_ENV: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    !std::env::var("OODLE_VRL_MERGE_INTO_ROOT").is_ok_and(|value| value == "false" || value == "0")
+});
+
 #[cfg(test)]
 static NO_COPY_OVERRIDE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -261,6 +276,12 @@ pub fn no_copy_enabled() -> bool {
         _ => {}
     }
     *NO_COPY_FROM_ENV
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many `. = merge(x, .)` statements took the event instead of a copy, for tests.
+    pub(crate) static ROOT_TAKES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Sets the copy mode for tests that compare both modes. Hold the returned lock while the
@@ -296,6 +317,16 @@ impl Expression for Expr {
         match self {
             Expr::Query(v) => v.resolve_ref(ctx),
             Expr::Variable(v) => v.resolve_ref(ctx),
+            _ => None,
+        }
+    }
+
+    fn resolve_into_root(&self, ctx: &mut Context) -> Option<Result<(), ExpressionError>> {
+        if !no_copy_enabled() || !*MERGE_INTO_ROOT_FROM_ENV {
+            return None;
+        }
+        match self {
+            Expr::FunctionCall(v) => v.resolve_into_root(ctx),
             _ => None,
         }
     }

@@ -70,6 +70,14 @@ pub trait Target: std::fmt::Debug + SecretTarget {
         path: &OwnedTargetPath,
         compact: bool,
     ) -> Result<Option<Value>, String>;
+
+    /// Whether the event root can be taken out with `target_get_mut` and written back with
+    /// `target_insert`, with no change to the target other than the value written. A target
+    /// that rejects a write to the root, or that changes more than the value, must return
+    /// false: the runtime then copies the root instead.
+    fn can_take_event_root(&self) -> bool {
+        false
+    }
 }
 
 /// The Secret trait defines methods for managing secret data associated with a [`Target`] struct.
@@ -105,6 +113,10 @@ pub struct TargetValueRef<'a> {
 }
 
 impl Target for TargetValueRef<'_> {
+    fn can_take_event_root(&self) -> bool {
+        true
+    }
+
     fn target_insert(&mut self, target_path: &OwnedTargetPath, value: Value) -> Result<(), String> {
         match target_path.prefix {
             PathPrefix::Event => self.value.insert(&target_path.path, value),
@@ -167,6 +179,10 @@ pub struct TargetValue {
 }
 
 impl Target for TargetValue {
+    fn can_take_event_root(&self) -> bool {
+        true
+    }
+
     fn target_insert(&mut self, target_path: &OwnedTargetPath, value: Value) -> Result<(), String> {
         match target_path.prefix {
             PathPrefix::Event => self.value.insert(&target_path.path, value),

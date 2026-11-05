@@ -78,6 +78,29 @@ const PROGRAMS: &[&str] = &[
        obj = object(.obj) ?? {}
        . = merge({"obj": "base", "extra": 1, "message": "base message"}, .)
        . = merge(., obj, deep: true)"#,
+    // `. = merge(x, .)`, which takes the event instead of a copy of it.
+    r#"k = del(.obj)
+       . = merge(object(k) ?? {}, .)
+       .after = .message"#,
+    // `to` reads the event before the event is taken.
+    r#". = merge({"m": .message, "n": .num, "whole": .}, .)"#,
+    // deep as a literal, with nested conflicts.
+    r#". = merge({"obj": {"x": 1, "y": {"z": 1}}, "message": "to"}, ., deep: true)
+       . = merge({"obj": "scalar"}, ., deep: false)"#,
+    // Shapes that must not take the event: `from` is not the root, `deep` is not a literal,
+    // the target is not the root, the merge is nested, the result is used.
+    r#"d = true
+       . = merge(., {"k": 1})
+       . = merge({"k": 2}, ., deep: d)
+       .copy = merge({"k": 3}, .)
+       . = merge(merge({"k": 4}, .), .)
+       .x = (. = merge({"k": 5}, .))"#,
+    // `to` that fails, and `to` that writes the event before the event is taken.
+    r#". = merge(object!(.message), .)"#,
+    r#". = merge({"w": (.written = "yes")}, .)
+       .after = .written"#,
+    // The last statement of the program, whose value is the result.
+    r#". = merge({"last": true}, .)"#,
 ];
 
 fn events() -> Vec<Value> {
@@ -120,4 +143,34 @@ fn no_copy_mode_changes_nothing() {
             assert_eq!(no_copy, copying, "program:\n{source}\nevent: {event:?}");
         }
     }
+}
+
+/// The statements that take the event, and the ones that must keep the copy.
+#[test]
+fn merge_into_root_takes_the_event_only_where_allowed() {
+    use crate::compiler::expression::ROOT_TAKES;
+    let guard = set_no_copy_for_test(true);
+    let event = events().remove(0);
+    let takes = |source: &str| {
+        ROOT_TAKES.with(|n| n.set(0));
+        let (result, _, _) = run(source, &event);
+        assert!(result.is_ok(), "{source}: {result:?}");
+        ROOT_TAKES.with(std::cell::Cell::get)
+    };
+    // Each `.done = true` keeps the merge from being the program's last statement, whose
+    // value is the result and must be resolved.
+    assert_eq!(takes(". = merge({\"k\": 1}, .)\n.done = true"), 1);
+    assert_eq!(takes(". = merge({\"k\": 1}, ., deep: true)\n.done = true"), 1);
+    assert_eq!(takes(". = merge({\"m\": .message}, .)\n.done = true"), 1);
+    assert_eq!(takes(". = merge(., {\"k\": 1})\n.done = true"), 0);
+    assert_eq!(takes("d = true\n. = merge({\"k\": 1}, ., deep: d)\n.done = true"), 0);
+    assert_eq!(takes(".copy = merge({\"k\": 1}, .)\n.done = true"), 0);
+    assert_eq!(takes(".x = (. = merge({\"k\": 1}, .))\n.done = true"), 0);
+    assert_eq!(takes(". = merge({\"k\": 1}, .)"), 0);
+    // The inner merge is an argument, so only the outer one takes the event.
+    assert_eq!(takes(". = merge(merge({\"k\": 1}, .), .)\n.done = true"), 1);
+
+    drop(guard);
+    let _off = set_no_copy_for_test(false);
+    assert_eq!(takes(". = merge({\"k\": 1}, .)\n.done = true"), 0);
 }

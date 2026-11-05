@@ -353,6 +353,11 @@ pub(crate) enum Target {
 }
 
 impl Target {
+    /// Whether this is the event root, `.`.
+    fn is_event_root(&self) -> bool {
+        matches!(self, Target::External(path) if *path == OwnedTargetPath::event_root())
+    }
+
     fn insert_type_def(&self, state: &mut TypeState, new_type_def: TypeDef, value: Option<Value>) {
         match self {
             Self::Noop => {}
@@ -564,6 +569,11 @@ where
 
         match self {
             Single { target, expr } => {
+                if target.is_event_root() {
+                    if let Some(result) = expr.resolve_into_root(ctx) {
+                        return result;
+                    }
+                }
                 let value = expr.resolve(ctx)?;
                 target.insert(value, ctx);
             }

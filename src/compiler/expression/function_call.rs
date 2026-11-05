@@ -645,9 +645,10 @@ impl FunctionCall {
     }
 }
 
-impl Expression for FunctionCall {
-    fn resolve(&self, ctx: &mut Context) -> Resolved {
-        self.expr.resolve(ctx).map_err(|err| match err {
+impl FunctionCall {
+    /// The error of a call, as `resolve` reports it.
+    fn call_error(&self, err: ExpressionError) -> ExpressionError {
+        match err {
             ExpressionError::Abort { .. }
             | ExpressionError::Fallible { .. }
             | ExpressionError::Missing { .. } => {
@@ -681,7 +682,19 @@ impl Expression for FunctionCall {
                     notes,
                 }
             }
-        })
+        }
+    }
+}
+
+impl Expression for FunctionCall {
+    fn resolve(&self, ctx: &mut Context) -> Resolved {
+        self.expr.resolve(ctx).map_err(|err| self.call_error(err))
+    }
+
+    fn resolve_into_root(&self, ctx: &mut Context) -> Option<Result<(), ExpressionError>> {
+        self.expr
+            .resolve_into_root(ctx)
+            .map(|result| result.map_err(|err| self.call_error(err)))
     }
 
     fn type_info(&self, state: &TypeState) -> TypeInfo {
