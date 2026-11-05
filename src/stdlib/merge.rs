@@ -64,6 +64,9 @@ impl FunctionExpression for MergeFn {
         let from_value = self.from.resolve(ctx)?.try_object()?;
         let deep = self.deep.resolve(ctx)?.try_boolean()?;
 
+        if crate::compiler::expression::no_copy_enabled() {
+            return Ok(merge_owned(to_value, from_value, deep).into());
+        }
         merge_maps(&mut to_value, &from_value, deep);
 
         Ok(to_value.into())
@@ -96,6 +99,37 @@ impl FunctionExpression for MergeFn {
 /// merge maps with a depth of 3,500 before encountering issues. So I think that
 /// is likely to be within acceptable limits. If it becomes a problem, we can
 /// unroll this function, but that will come at a cost of extra code complexity.
+/// The result of `merge_maps(to, from)`, built from the owned maps without copying values.
+///
+/// `merge_maps` copies every value of `from` into `to`. Here the result starts as `from`, and
+/// only the keys of `to` are moved in: a key only in `to` keeps the value of `to`; a key in
+/// both keeps the value of `from`, except that with `deep` two objects are merged by the same
+/// rule. That is the rule of `merge_maps`, where `from` wins.
+fn merge_owned<K>(to: BTreeMap<K, Value>, from: BTreeMap<K, Value>, deep: bool) -> BTreeMap<K, Value>
+where
+    K: std::cmp::Ord + Clone,
+{
+    let mut result = from;
+    for (key, to_value) in to {
+        match result.get_mut(&key) {
+            None => {
+                result.insert(key, to_value);
+            }
+            Some(from_value) => {
+                if deep {
+                    if let (Value::Object(to_child), Value::Object(from_child)) =
+                        (to_value, &mut *from_value)
+                    {
+                        let from_child = std::mem::take(from_child);
+                        *from_value = Value::Object(merge_owned(to_child, from_child, deep));
+                    }
+                }
+            }
+        }
+    }
+    result
+}
+
 fn merge_maps<K>(map1: &mut BTreeMap<K, Value>, map2: &BTreeMap<K, Value>, deep: bool)
 where
     K: std::cmp::Ord + Clone,

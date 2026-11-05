@@ -60,6 +60,24 @@ const PROGRAMS: &[&str] = &[
        .total = total
        .mapped = map_values(obj) -> |v| { tmp = v; tmp }
        .keys_up = map_keys(obj) -> |k| { k2 = upcase(k); k2 }"#,
+    // flatten of nested arrays, and of objects.
+    r#".f1 = flatten([[1, [2, [3, [4]]]], [], [[]], {"a": [1]}, "s", [{"o": [9]}]])
+       .f2 = flatten([.arr, [.obj], [[.message]]])
+       .f3 = flatten({"a": {"b": {"c": 1}, "d": [1]}, "e": 2})
+       .f4 = flatten({"a": {"b": 1}}, separator: "__")"#,
+    // merge: shallow and deep, conflicts, nested objects, and the event itself.
+    r#"a = {"k": 1, "both": "to", "n": {"x": 1, "y": {"z": 1}}, "only_to": [1]}
+       b = {"k": 2, "both": "from", "n": {"y": {"w": 2}, "q": 3}, "only_from": true}
+       .m1 = merge(a, b)
+       .m2 = merge(a, b, deep: true)
+       .m3 = merge(b, a, deep: true)
+       .m4 = merge({}, a)
+       .m5 = merge(a, {})
+       .m6 = merge({"n": "scalar"}, b, deep: true)
+       .m7 = merge(b, {"n": "scalar"}, deep: true)
+       obj = object(.obj) ?? {}
+       . = merge({"obj": "base", "extra": 1, "message": "base message"}, .)
+       . = merge(., obj, deep: true)"#,
 ];
 
 fn events() -> Vec<Value> {

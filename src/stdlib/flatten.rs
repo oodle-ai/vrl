@@ -8,6 +8,12 @@ fn flatten(value: Value, separator: &Value) -> Resolved {
     let separator = separator.try_bytes_utf8_lossy()?;
 
     match value {
+        // The array is owned, so its elements move into the result instead of being copied.
+        Value::Array(arr) if crate::compiler::expression::no_copy_enabled() => {
+            let mut out = Vec::with_capacity(arr.len());
+            flatten_array_into(arr, &mut out);
+            Ok(Value::Array(out))
+        }
         Value::Array(arr) => Ok(Value::Array(
             ArrayFlatten::new(arr.iter()).cloned().collect(),
         )),
@@ -21,6 +27,17 @@ fn flatten(value: Value, separator: &Value) -> Resolved {
             expected: Kind::array(Collection::any()) | Kind::object(Collection::any()),
         }
         .into()),
+    }
+}
+
+/// Moves the values of `arr` into `out`, depth first, with every nested array flattened: the
+/// order of `ArrayFlatten`.
+fn flatten_array_into(arr: Vec<Value>, out: &mut Vec<Value>) {
+    for value in arr {
+        match value {
+            Value::Array(inner) => flatten_array_into(inner, out),
+            value => out.push(value),
+        }
     }
 }
 
