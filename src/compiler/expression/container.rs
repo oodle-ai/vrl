@@ -26,6 +26,22 @@ pub enum Variant {
     Object(Object),
 }
 
+impl Container {
+    /// See [`Expression::resolve_discard`]: a group or a block passes the discard on to the
+    /// expressions in it.
+    pub(crate) fn resolve_discard(
+        &self,
+        ctx: &mut Context,
+    ) -> Result<(), crate::compiler::ExpressionError> {
+        match &self.variant {
+            Variant::Group(v) => v.resolve_discard(ctx),
+            Variant::Block(v) => v.resolve_discard(ctx),
+            Variant::Array(v) => v.resolve(ctx).map(|_| ()),
+            Variant::Object(v) => v.resolve(ctx).map(|_| ()),
+        }
+    }
+}
+
 impl Expression for Container {
     fn resolve(&self, ctx: &mut Context) -> Resolved {
         use Variant::{Array, Block, Group, Object};

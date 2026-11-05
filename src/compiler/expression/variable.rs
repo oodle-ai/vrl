@@ -44,6 +44,14 @@ impl Expression for Variable {
             .unwrap_or(Value::Null))
     }
 
+    fn resolve_ref<'c>(&self, ctx: &'c Context<'_>) -> Option<&'c Value> {
+        Some(
+            ctx.state()
+                .variable(&self.ident)
+                .unwrap_or(&crate::compiler::expression::NULL_VALUE),
+        )
+    }
+
     fn resolve_constant(&self, state: &TypeState) -> Option<Value> {
         state
             .local

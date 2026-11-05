@@ -37,6 +37,9 @@ mod program;
 mod target;
 mod test_util;
 
+#[cfg(all(test, feature = "stdlib"))]
+mod no_copy_tests;
+
 pub mod codes;
 pub mod conversion;
 pub mod expression;

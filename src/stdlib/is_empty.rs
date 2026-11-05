@@ -1,6 +1,6 @@
 use crate::compiler::prelude::*;
 
-fn is_empty(value: Value) -> Resolved {
+fn is_empty(value: &Value) -> Resolved {
     let empty = match value {
         Value::Object(v) => v.is_empty(),
         Value::Array(v) => v.is_empty(),
@@ -79,8 +79,11 @@ struct IsEmptyFn {
 
 impl FunctionExpression for IsEmptyFn {
     fn resolve(&self, ctx: &mut Context) -> Resolved {
+        if let Some(value) = self.value.resolve_ref(ctx) {
+            return is_empty(value);
+        }
         let value = self.value.resolve(ctx)?;
-        is_empty(value)
+        is_empty(&value)
     }
 
     fn type_def(&self, _: &state::TypeState) -> TypeDef {

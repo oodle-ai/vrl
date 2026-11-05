@@ -56,6 +56,10 @@ struct IsBooleanFn {
 
 impl FunctionExpression for IsBooleanFn {
     fn resolve(&self, ctx: &mut Context) -> Resolved {
+        // Look at the value in place: a copy of an object only to check its type is waste.
+        if let Some(v) = self.value.resolve_ref(ctx) {
+            return Ok(value!(v.is_boolean()));
+        }
         self.value.resolve(ctx).map(|v| value!(v.is_boolean()))
     }
 

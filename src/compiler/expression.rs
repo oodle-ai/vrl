@@ -64,6 +64,21 @@ pub trait Expression: Send + Sync + fmt::Debug + DynClone {
     /// An expression is allowed to fail, which aborts the running program.
     fn resolve(&self, ctx: &mut Context) -> Resolved;
 
+    /// Resolve an expression whose value is not used, such as a statement in a block.
+    ///
+    /// An expression that must copy a value only to return it can override this to skip
+    /// the copy. The effects on the target and the variables must be the same as `resolve`.
+    fn resolve_discard(&self, ctx: &mut Context) -> Result<(), ExpressionError> {
+        self.resolve(ctx).map(|_| ())
+    }
+
+    /// Returns a reference to the value of the expression without a copy, when the
+    /// expression only reads an existing value and cannot fail. Returns `None` when the
+    /// caller must use `resolve`.
+    fn resolve_ref<'c>(&self, _ctx: &'c Context<'_>) -> Option<&'c Value> {
+        None
+    }
+
     /// Resolve an expression to a value without any context, if possible.
     /// This attempts to resolve expressions using only compile-time information.
     ///
@@ -227,7 +242,64 @@ impl Expr {
     }
 }
 
+/// Lets the interpreter skip copies of values. `OODLE_VRL_NO_COPY=false` turns this off, so
+/// that every expression copies values as in the published VRL.
+static NO_COPY_FROM_ENV: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    !std::env::var("OODLE_VRL_NO_COPY").is_ok_and(|value| value == "false" || value == "0")
+});
+
+#[cfg(test)]
+static NO_COPY_OVERRIDE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Returns whether the interpreter skips copies of values.
+#[must_use]
+pub fn no_copy_enabled() -> bool {
+    #[cfg(test)]
+    match NO_COPY_OVERRIDE.load(std::sync::atomic::Ordering::SeqCst) {
+        1 => return true,
+        2 => return false,
+        _ => {}
+    }
+    *NO_COPY_FROM_ENV
+}
+
+/// Sets the copy mode for tests that compare both modes. Hold the returned lock while the
+/// mode is set, so that two such tests do not change the mode under each other.
+#[cfg(test)]
+pub(crate) fn set_no_copy_for_test(enabled: bool) -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    NO_COPY_OVERRIDE.store(if enabled { 1 } else { 2 }, std::sync::atomic::Ordering::SeqCst);
+    guard
+}
+
+/// The value of a missing path, returned by reference.
+pub(crate) static NULL_VALUE: Value = Value::Null;
+
 impl Expression for Expr {
+    fn resolve_discard(&self, ctx: &mut Context) -> Result<(), ExpressionError> {
+        if !no_copy_enabled() {
+            return self.resolve(ctx).map(|_| ());
+        }
+        match self {
+            Expr::Assignment(v) => v.resolve_discard(ctx),
+            Expr::IfStatement(v) => v.resolve_discard(ctx),
+            Expr::Container(v) => v.resolve_discard(ctx),
+            v => v.resolve(ctx).map(|_| ()),
+        }
+    }
+
+    fn resolve_ref<'c>(&self, ctx: &'c Context<'_>) -> Option<&'c Value> {
+        if !no_copy_enabled() {
+            return None;
+        }
+        match self {
+            Expr::Query(v) => v.resolve_ref(ctx),
+            Expr::Variable(v) => v.resolve_ref(ctx),
+            _ => None,
+        }
+    }
+
     fn resolve(&self, ctx: &mut Context) -> Resolved {
         use Expr::{
             Abort, Assignment, Container, FunctionCall, IfStatement, Literal, Noop, Op, Query,

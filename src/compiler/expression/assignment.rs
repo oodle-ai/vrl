@@ -310,6 +310,10 @@ impl Expression for Assignment {
         self.variant.resolve(ctx)
     }
 
+    fn resolve_discard(&self, ctx: &mut Context) -> Result<(), crate::compiler::ExpressionError> {
+        self.variant.resolve_discard(ctx)
+    }
+
     fn type_info(&self, state: &TypeState) -> TypeInfo {
         self.variant.type_info(state)
     }
@@ -551,6 +555,35 @@ where
         };
 
         Ok(value)
+    }
+
+    // The same effects as `resolve`, in the same order, without the copy of the value that
+    // `resolve` returns.
+    fn resolve_discard(&self, ctx: &mut Context) -> Result<(), crate::compiler::ExpressionError> {
+        use Variant::{Infallible, Single};
+
+        match self {
+            Single { target, expr } => {
+                let value = expr.resolve(ctx)?;
+                target.insert(value, ctx);
+            }
+            Infallible {
+                ok,
+                err,
+                expr,
+                default,
+            } => match expr.resolve(ctx) {
+                Ok(value) => {
+                    ok.insert(value, ctx);
+                    err.insert(Value::Null, ctx);
+                }
+                Err(error) => {
+                    ok.insert(default.clone(), ctx);
+                    err.insert(Value::from(error.to_string()), ctx);
+                }
+            },
+        }
+        Ok(())
     }
 
     fn type_info(&self, state: &TypeState) -> TypeInfo {

@@ -49,11 +49,14 @@ impl Expression for Block {
         // in scope can be accessed here, so it doesn't need to be checked at runtime.
         let (last, other) = self.inner.split_last().expect("at least one expression");
 
-        other
-            .iter()
-            .try_for_each(|expr| expr.resolve(ctx).map(|_| ()))?;
+        // Only the value of the last expression is the value of the block.
+        other.iter().try_for_each(|expr| expr.resolve_discard(ctx))?;
 
         last.resolve(ctx)
+    }
+
+    fn resolve_discard(&self, ctx: &mut Context) -> Result<(), crate::compiler::ExpressionError> {
+        self.inner.iter().try_for_each(|expr| expr.resolve_discard(ctx))
     }
 
     fn type_info(&self, state: &TypeState) -> TypeInfo {

@@ -14,6 +14,9 @@ use std::fmt;
 pub struct Query {
     target: Target,
     path: OwnedValuePath,
+    /// The full path of an external target, built once. Building it on each read allocated
+    /// a copy of the path for every event.
+    external_path: Option<OwnedTargetPath>,
 }
 
 impl Query {
@@ -22,7 +25,18 @@ impl Query {
     // - error when trying to path into array
     #[must_use]
     pub fn new(target: Target, path: OwnedValuePath) -> Self {
-        Query { target, path }
+        let external_path = match &target {
+            Target::External(prefix) => Some(OwnedTargetPath {
+                prefix: *prefix,
+                path: path.clone(),
+            }),
+            _ => None,
+        };
+        Query {
+            target,
+            path,
+            external_path,
+        }
     }
 
     #[must_use]
@@ -105,15 +119,31 @@ impl Expression for Query {
 
         let value = match &self.target {
             External(prefix) => {
-                let path = OwnedTargetPath {
-                    prefix: *prefix,
-                    path: self.path.clone(),
+                let built;
+                let path = match &self.external_path {
+                    Some(path) if crate::compiler::expression::no_copy_enabled() => path,
+                    _ => {
+                        built = OwnedTargetPath {
+                            prefix: *prefix,
+                            path: self.path.clone(),
+                        };
+                        &built
+                    }
                 };
                 return Ok(ctx
                     .target()
-                    .target_get(&path)
+                    .target_get(path)
                     .ok()
                     .flatten()
+                    .cloned()
+                    .unwrap_or(Value::Null));
+            }
+            Internal(variable) if crate::compiler::expression::no_copy_enabled() => {
+                // Copy only the value at the path, not the whole variable.
+                return Ok(ctx
+                    .state()
+                    .variable(variable.ident())
+                    .and_then(|value| value.get(&self.path))
                     .cloned()
                     .unwrap_or(Value::Null));
             }
@@ -123,6 +153,26 @@ impl Expression for Query {
         };
 
         Ok(value.get(&self.path).cloned().unwrap_or(Value::Null))
+    }
+
+    fn resolve_ref<'c>(&self, ctx: &'c Context<'_>) -> Option<&'c Value> {
+        let null = &crate::compiler::expression::NULL_VALUE;
+        match &self.target {
+            // The same value as `resolve`: a target that cannot be read is null.
+            Target::External(_) => Some(
+                self.external_path
+                    .as_ref()
+                    .and_then(|path| ctx.target().target_get(path).ok().flatten())
+                    .unwrap_or(null),
+            ),
+            Target::Internal(variable) => Some(
+                ctx.state()
+                    .variable(variable.ident())
+                    .and_then(|value| value.get(&self.path))
+                    .unwrap_or(null),
+            ),
+            Target::FunctionCall(_) | Target::Container(_) => None,
+        }
     }
 
     fn resolve_constant(&self, state: &TypeState) -> Option<Value> {
@@ -221,10 +271,7 @@ mod tests {
 
     #[test]
     fn test_type_def() {
-        let query = Query {
-            target: Target::External(PathPrefix::Event),
-            path: OwnedValuePath::root(),
-        };
+        let query = Query::new(Target::External(PathPrefix::Event), OwnedValuePath::root());
 
         let state = TypeState::default();
         let type_def = query.type_info(&state).result;

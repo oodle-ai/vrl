@@ -29,6 +29,18 @@ impl Expression for IfStatement {
         }
     }
 
+    fn resolve_discard(&self, ctx: &mut Context) -> Result<(), crate::compiler::ExpressionError> {
+        let predicate = self.predicate.resolve(ctx)?.try_boolean()?;
+
+        if predicate {
+            self.if_block.resolve_discard(ctx)
+        } else {
+            self.else_block
+                .as_ref()
+                .map_or(Ok(()), |block| block.resolve_discard(ctx))
+        }
+    }
+
     fn type_info(&self, state: &TypeState) -> TypeInfo {
         let mut state = state.clone();
         let predicate_info = self.predicate.apply_type_info(&mut state);

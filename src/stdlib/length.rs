@@ -1,6 +1,6 @@
 use crate::compiler::prelude::*;
 
-fn length(value: Value) -> Resolved {
+fn length(value: &Value) -> Resolved {
     match value {
         Value::Array(v) => Ok(v.len().into()),
         Value::Object(v) => Ok(v.len().into()),
@@ -70,9 +70,12 @@ struct LengthFn {
 
 impl FunctionExpression for LengthFn {
     fn resolve(&self, ctx: &mut Context) -> Resolved {
+        if let Some(value) = self.value.resolve_ref(ctx) {
+            return length(value);
+        }
         let value = self.value.resolve(ctx)?;
 
-        length(value)
+        length(&value)
     }
 
     fn type_def(&self, _: &state::TypeState) -> TypeDef {

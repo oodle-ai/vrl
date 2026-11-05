@@ -24,6 +24,10 @@ impl Expression for Group {
         self.inner.resolve(ctx)
     }
 
+    fn resolve_discard(&self, ctx: &mut Context) -> Result<(), crate::compiler::ExpressionError> {
+        self.inner.resolve_discard(ctx)
+    }
+
     fn type_info(&self, state: &TypeState) -> TypeInfo {
         self.inner.type_info(state)
     }
