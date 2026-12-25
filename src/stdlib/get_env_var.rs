@@ -41,9 +41,11 @@ impl Function for GetEnvVar {
 
     fn examples(&self) -> &'static [Example] {
         &[Example {
-            title: "home",
-            source: r#"get_env_var!("HOME") != """#,
-            result: Ok("true"),
+            title: "not on the allow list",
+            source: r#"get_env_var!("HOME")"#,
+            result: Err(
+                r#"function call error for "get_env_var" at (0:20): environment variable not allowed"#,
+            ),
         }]
     }
 
