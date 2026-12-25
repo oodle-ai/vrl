@@ -3,22 +3,19 @@ use crate::compiler::prelude::*;
 /// Names the variables that `get_env_var` can read, separated by commas.
 ///
 /// The environment of a process can hold secrets that a program must not
-/// see. When this variable is not set, a program can read all variables.
+/// see. When this variable is not set, a program can read no variable, so
+/// that a missing setting does not open the environment.
 const ALLOW_LIST_VAR: &str = "VRL_ENV_VAR_ALLOW_LIST";
 
-fn is_allowed(name: &str, allow_list: Option<&str>) -> bool {
-    match allow_list {
-        Some(list) => list.split(',').any(|allowed| allowed.trim() == name),
-        None => true,
-    }
+fn is_allowed(name: &str, allow_list: &str) -> bool {
+    allow_list.split(',').any(|allowed| allowed.trim() == name)
 }
 
 fn get_env_var(value: &Value) -> Resolved {
     let name = value.try_bytes_utf8_lossy()?;
-    // A list that is not valid text must not open all variables.
-    let allow_list = std::env::var_os(ALLOW_LIST_VAR);
-    let allow_list = allow_list.as_ref().map(|list| list.to_string_lossy());
-    if !is_allowed(&name, allow_list.as_deref()) {
+    // A list that is absent or is not valid text permits nothing.
+    let allow_list = std::env::var(ALLOW_LIST_VAR).unwrap_or_default();
+    if !is_allowed(&name, &allow_list) {
         return Err("environment variable not allowed".into());
     }
     std::env::var(name.as_ref())
@@ -85,13 +82,12 @@ mod tests {
 
     #[test]
     fn allow_list() {
-        assert!(is_allowed("A", None));
-        assert!(is_allowed("A", Some("A")));
-        assert!(is_allowed("B", Some("A, B")));
-        assert!(!is_allowed("C", Some("A,B")));
-        assert!(!is_allowed("A", Some("")));
-        assert!(!is_allowed("A", Some("AB")));
-        assert!(!is_allowed("a", Some("A")));
+        assert!(is_allowed("A", "A"));
+        assert!(is_allowed("B", "A, B"));
+        assert!(!is_allowed("C", "A,B"));
+        assert!(!is_allowed("A", ""));
+        assert!(!is_allowed("A", "AB"));
+        assert!(!is_allowed("a", "A"));
     }
 
     test_function![
@@ -99,6 +95,8 @@ mod tests {
 
         before_each => {
             std::env::set_var("VAR2", "var");
+            std::env::set_var("SECRET", "secret");
+            std::env::set_var(ALLOW_LIST_VAR, "VAR1,VAR2,=,,a=b");
         }
 
         doesnt_exist {
@@ -110,6 +108,12 @@ mod tests {
         exists {
             args: func_args![name: "VAR2"],
             want: Ok(value!("var")),
+            tdef: TypeDef::bytes().fallible(),
+        }
+
+        not_allowed {
+            args: func_args![name: "SECRET"],
+            want: Err("environment variable not allowed"),
             tdef: TypeDef::bytes().fallible(),
         }
 
