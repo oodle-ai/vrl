@@ -1,7 +1,26 @@
 use crate::compiler::prelude::*;
 
+/// Names the variables that `get_env_var` can read, separated by commas.
+///
+/// The environment of a process can hold secrets that a program must not
+/// see. When this variable is not set, a program can read all variables.
+const ALLOW_LIST_VAR: &str = "VRL_ENV_VAR_ALLOW_LIST";
+
+fn is_allowed(name: &str, allow_list: Option<&str>) -> bool {
+    match allow_list {
+        Some(list) => list.split(',').any(|allowed| allowed.trim() == name),
+        None => true,
+    }
+}
+
 fn get_env_var(value: &Value) -> Resolved {
     let name = value.try_bytes_utf8_lossy()?;
+    // A list that is not valid text must not open all variables.
+    let allow_list = std::env::var_os(ALLOW_LIST_VAR);
+    let allow_list = allow_list.as_ref().map(|list| list.to_string_lossy());
+    if !is_allowed(&name, allow_list.as_deref()) {
+        return Err("environment variable not allowed".into());
+    }
     std::env::var(name.as_ref())
         .map(Into::into)
         .map_err(|e| e.to_string().into())
@@ -63,6 +82,17 @@ impl FunctionExpression for GetEnvVarFn {
 mod tests {
     use super::*;
     use crate::value;
+
+    #[test]
+    fn allow_list() {
+        assert!(is_allowed("A", None));
+        assert!(is_allowed("A", Some("A")));
+        assert!(is_allowed("B", Some("A, B")));
+        assert!(!is_allowed("C", Some("A,B")));
+        assert!(!is_allowed("A", Some("")));
+        assert!(!is_allowed("A", Some("AB")));
+        assert!(!is_allowed("a", Some("A")));
+    }
 
     test_function![
         get_env_var => GetEnvVar;
