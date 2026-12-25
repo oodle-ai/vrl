@@ -662,7 +662,7 @@ bench_function! {
     // CARGO is set by `cargo`
     get {
         args: func_args![name: "CARGO"],
-        want: Ok(env!("CARGO")),
+        want: Err("environment variable not allowed"),
     }
 }
 
